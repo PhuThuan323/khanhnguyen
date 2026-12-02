@@ -17,22 +17,25 @@ router.get('/finance', async (req, res, next) => {
       prisma.salePayment.findMany({ where: { receivedAt: interval }, include: { deal: { select: { car: { select: { id:true,plate: true } }, buyer: { select: { name: true } } } } }, orderBy: { receivedAt: 'desc' } }),
       prisma.car.findMany({ where: { createdAt: interval }, select: { purchasePrice: true } }),
       prisma.maintenanceRecord.findMany({ where: { performedAt: interval }, select: { amount: true,performedAt:true,car:{select:{deal:{select:{soldAt:true}}}} } }),
-      prisma.expense.findMany({ where: { date: interval }, select: { category: true, amount: true,description:true } }),
+      prisma.expense.findMany({ where: { date: interval }, select: { category: true, amount: true, description: true, assignedToId: true, payeeType: true, payeeName: true } }),
       prisma.warrantyRecord.findMany({ where: { date: interval }, select: { amount: true } }),
       prisma.car.count({ where: { status: 'SOLD', deal: { is: null } } }),
-      prisma.carDepositPayment.findMany({where:{createdAt:interval},include:{deposit:{include:{car:{select:{plate:true}},lead:{select:{name:true}}}}}}),
-      prisma.carDepositRefund.findMany({where:{createdAt:interval},include:{deposit:{include:{payments:{select:{amount:true}},car:{select:{plate:true}},lead:{select:{name:true}}}}}}),
-      prisma.saleCommission.findMany({where:{createdAt:interval}}),
-      prisma.vehicleDocument.findMany({where:{createdAt:interval},select:{cost:true,createdAt:true,car:{select:{deal:{select:{soldAt:true}}}}}}),
+      prisma.carDepositPayment.findMany({ where: { createdAt: interval }, select: { id: true, kind: true, amount: true, createdAt: true, deposit: { select: { car: { select: { plate: true } }, lead: { select: { name: true } } } } } }),
+      prisma.carDepositRefund.findMany({ where: { createdAt: interval }, select: { returnedAmount: true, penaltyAmount: true, reason: true, deposit: { select: { payments: { select: { amount: true } } } } } }),
+      prisma.saleCommission.findMany({ where: { createdAt: interval }, select: { amount: true } }),
+      prisma.vehicleDocument.findMany({ where: { createdAt: interval }, select: { cost: true, createdAt: true, car: { select: { deal: { select: { soldAt: true } } } } } }),
     ]);
-    const employeeExpenses=await prisma.expense.findMany({where:{date:interval},select:{assignedToId:true,payeeType:true,payeeName:true,category:true,amount:true}});
+    const candidateIds = [...new Set(payments.map((payment) => payment.deal?.car?.id).filter(Boolean))];
+    const employeeIds = [...new Set(expenses.map((expense) => expense.assignedToId).filter(Boolean))];
+    const [modernRows, users] = await Promise.all([
+      candidateIds.length ? prisma.carDeposit.findMany({ where: { carId: { in: candidateIds } }, select: { carId: true }, distinct: ['carId'] }) : [],
+      employeeIds.length ? prisma.user.findMany({ where: { id: { in: employeeIds } }, select: { id: true, name: true } }) : [],
+    ]);
     // New multi-buyer deposits are authoritative for cash accounting. Copied SalePayment rows serve sold-deal history only.
-    const modernCarIds=await prisma.carDeposit.findMany({select:{carId:true}});
-    const modernIds=new Set(modernCarIds.map(x=>x.carId));
-    const oldPayments=payments.filter(p=>!modernIds.has(p.deal.car.id));
+    const modernIds = new Set(modernRows.map((row) => row.carId));
+    const oldPayments = payments.filter((payment) => payment.deal?.car?.id && !modernIds.has(payment.deal.car.id));
     const allReceipts=[...oldPayments,...newPayments];
     const refundCash=refunds.reduce((sum,r)=>sum+Number(r.returnedAmount)+Number(r.penaltyAmount),0);
-    const users=await prisma.user.findMany({where:{id:{in:[...new Set(employeeExpenses.map(x=>x.assignedToId).filter(Boolean))]}},select:{id:true,name:true}});
     const byId=new Map(users.map(x=>[x.id,x.name]));
     const summary = summarizeFinance({ soldDeals, payments:allReceipts, acquiredCars, maintenance, expenses, warranty, documents, legacySoldCount });
     summary.depositRefundCash=refundCash;
@@ -47,8 +50,8 @@ router.get('/finance', async (req, res, next) => {
     res.json({
       period, range: { startDate: w.startDate, endDateExclusive: w.endDateExclusive, timezone: 'Asia/Ho_Chi_Minh' },
       summary,
-      byEmployee:Object.entries(employeeExpenses.reduce((m,e)=>{const k=e.payeeType==='EMPLOYEE'?(e.assignedToId||'Chưa phân công'):`${e.payeeType}: ${e.payeeName||'Chưa nhập tên'}`;m[k]=(m[k]||0)+Number(e.amount);return m},{})).map(([employeeId,total])=>({employeeId,name:byId.get(employeeId)||employeeId,total})),
-      byExpenseCategory:Object.entries(employeeExpenses.reduce((m,e)=>{m[e.category]=(m[e.category]||0)+Number(e.amount);return m},{})).map(([category,total])=>({category,total})),
+      byEmployee:Object.entries(expenses.reduce((m,e)=>{const k=e.payeeType==='EMPLOYEE'?(e.assignedToId||'Chưa phân công'):`${e.payeeType}: ${e.payeeName||'Chưa nhập tên'}`;m[k]=(m[k]||0)+Number(e.amount);return m},{})).map(([employeeId,total])=>({employeeId,name:byId.get(employeeId)||employeeId,total})),
+      byExpenseCategory:Object.entries(expenses.reduce((m,e)=>{m[e.category]=(m[e.category]||0)+Number(e.amount);return m},{})).map(([category,total])=>({category,total})),
       byExpenseItem:Object.entries(expenses.reduce((m,e)=>{const k=e.description||'Không ghi diễn giải';m[k]=(m[k]||0)+Number(e.amount);return m},{})).map(([description,total])=>({description,total})).sort((a,b)=>b.total-a.total),
       soldCars: soldDeals.map(d => ({ carId: d.carId, plate: d.car.plate, vehicle: `${d.car.brand} ${d.car.model}`, buyer: d.buyer.name, soldAt: d.soldAt, revenue: Number(d.agreedPrice), cost: Number(d.car.purchasePrice || 0) + d.car.maintenance.filter(m=>!d.soldAt||!m.performedAt||new Date(m.performedAt)<=new Date(d.soldAt)).reduce((sum, m) => sum + Number(m.amount), 0) + (!d.car.vehicleDocument?.createdAt||new Date(d.car.vehicleDocument.createdAt)<=new Date(d.soldAt)?Number(d.car.vehicleDocument?.cost||0):0) })),
       paymentHistory: [...oldPayments.map(p=>({id:p.id,car:p.deal.car.plate,buyer:p.deal.buyer.name,kind:p.kind,amount:Number(p.amount),receivedAt:p.receivedAt})),...newPayments.map(p=>({id:p.id,car:p.deposit.car.plate,buyer:p.deposit.lead.name,kind:p.kind,amount:Number(p.amount),receivedAt:p.createdAt}))].sort((a,b)=>new Date(b.receivedAt)-new Date(a.receivedAt)),

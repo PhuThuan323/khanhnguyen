@@ -159,6 +159,7 @@ model MaintenanceRecord {
   employee  User @relation(fields: [employeeId], references: [id])
   invoices  MaintenanceInvoice[]
   @@index([carId, createdAt])
+  @@index([performedAt], map: "yc08_maintenance_performed_idx")
 }
 
 model MaintenanceInvoice {
@@ -258,6 +259,7 @@ model WarrantyRecord {
   createdBy String
   createdAt DateTime @default(now())
   car Car @relation(fields: [carId], references: [id], onDelete: Cascade)
+  @@index([date], map: "yc08_warranty_date_idx")
 }
 
 model AuditLog {
@@ -319,6 +321,7 @@ model CarDepositPayment {
   createdAt DateTime @default(now())
   deposit CarDeposit @relation(fields:[depositId],references:[id],onDelete:Restrict)
   @@index([depositId,createdAt])
+  @@index([createdAt], map: "yc08_deposit_payment_created_idx")
 }
 
 model CarDepositRefund {
@@ -332,6 +335,7 @@ model CarDepositRefund {
   createdAt DateTime @default(now())
   deposit CarDeposit @relation(fields:[depositId],references:[id],onDelete:Restrict)
   @@index([depositId,createdAt])
+  @@index([createdAt], map: "yc08_deposit_refund_created_idx")
 }
 
 // Sales commission recipient is free text (individual or outside broker); recorded against each car.
@@ -346,6 +350,7 @@ model SaleCommission {
   updatedAt DateTime @updatedAt
   car Car @relation(fields:[carId],references:[id],onDelete:Restrict)
   @@index([carId,createdAt])
+  @@index([createdAt], map: "yc08_commission_created_idx")
 }
 
 // YC03: Vehicle title/registration dossier. Exactly one current dossier per vehicle.
@@ -363,5 +368,25 @@ model VehicleDocument {
   updatedAt DateTime @updatedAt
   completedAt DateTime?
   car Car @relation(fields:[carId],references:[id],onDelete:Restrict)
+  events VehicleDocumentEvent[]
   @@index([status,updatedAt])
+  @@index([createdAt], map: "yc08_document_created_idx")
+}
+
+// Append-only dossier history. The current VehicleDocument row stays one per car.
+model VehicleDocumentEvent {
+  id String @id @default(cuid())
+  documentId String
+  carId String
+  status String
+  customerName String
+  customerPhone String
+  destinationProvince String
+  cost Decimal @default(0) @db.Decimal(15,2)
+  note String? @db.Text
+  createdById String
+  createdAt DateTime @default(now())
+  document VehicleDocument @relation(fields:[documentId], references:[id], onDelete:Cascade)
+  @@index([carId, createdAt])
+  @@index([status, createdAt])
 }

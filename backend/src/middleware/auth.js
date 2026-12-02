@@ -17,3 +17,13 @@ export async function canAccessCar(user, carId) {
   if (user.role === 'ADMIN') return !!(await prisma.car.findUnique({ where: { id: carId }, select: { id: true } }));
   return !!(await prisma.carInspectionAssignment.findUnique({ where: { carId_employeeId: { carId, employeeId: user.id } } }));
 }
+/** One query for a whole photo list. Admins skip the lookup; a photo row already belongs to a car. */
+export async function accessibleCarIdSet(user, carIds) {
+  const ids = [...new Set(carIds.filter(Boolean))];
+  if (!ids.length || user?.role === 'ADMIN') return new Set(ids);
+  const rows = await prisma.carInspectionAssignment.findMany({
+    where: { employeeId: user.id, carId: { in: ids } },
+    select: { carId: true },
+  });
+  return new Set(rows.map((row) => row.carId));
+}

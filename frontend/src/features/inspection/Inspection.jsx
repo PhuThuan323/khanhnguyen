@@ -5,7 +5,7 @@ import { money,vnDate } from '../../lib/storage';
 import {formatVnd} from '../../components/VndInput';
 import { api, uploadFile } from '../../lib/api';
 import { useHydratedCar } from '../../lib/useHydratedCar';
-import { SecurePhoto } from '../../components/SecureMedia';
+import { SecurePhoto, usePhotoLinks } from '../../components/SecureMedia';
 
 const sections = ['Ca Bô - Hầm Máy','4 cửa - 4 nách','Cốp Xe','Gầm','Bên ngoài xe','Nội thất','Đồng hồ','Điện xe - Máy lạnh','Động Cơ','Số cà'];
 const initialForm = { plate: '', brand: 'Toyota', model: '', year: '2020', odo: '', color: '', purchasePrice: '', seller: '', phone: '',inspectionDueAt:'' };
@@ -149,6 +149,8 @@ export default function Inspection({ cars, onRefresh, user, users = [] }) {
     }, 'Đã chốt kiểm định và chuyển xe sang bảo dưỡng.');
 
   const currentMeta = selected ? getSectionMeta(selected, activeSection) : null;
+  const sectionPhotos = (currentMeta?.block?.photos || []).filter((photo) => photo?.id && !photo.pending && !String(photo.id).startsWith('pending-'));
+  const thumbs = usePhotoLinks(sectionPhotos.map((photo) => photo.id), 'thumb', sectionPhotos.map((photo) => `${photo.id}:${photo.createdAt || ''}`).join('|'));
 
   return (
     <div className="page-content">
@@ -406,6 +408,7 @@ export default function Inspection({ cars, onRefresh, user, users = [] }) {
                       <div key={p.id}><SecurePhoto
                         key={`${p.id}-${p.createdAt}`}
                         photo={p}
+                        src={thumbs[p.id]}
                         editable={selected.status === 'INSPECTION' && (user.role === 'ADMIN' || p.uploadedById === user.id)}
                         onPreview={setPreview}
                         onReplace={(file) => replace(p.id, file)}

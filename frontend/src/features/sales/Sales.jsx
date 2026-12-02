@@ -5,6 +5,7 @@ import VndInput from "../../components/VndInput";
 import { money, statusText } from "../../lib/storage";
 import { api } from "../../lib/api";
 import { useHydratedCar } from "../../lib/useHydratedCar";
+import { collectibleAmount, submitQuickSale } from "../../lib/quickSale";
 
 const blankLead = { name: "", tiktok: "", phone: "", address: "", note: "" };
 const activityLabels = {
@@ -136,6 +137,21 @@ export default function Sales({ cars, onRefresh, users=[] }) {
         }),
       "Đã ghi cọc cho khách; xe vẫn có thể nhận cọc từ khách khác.",
     );
+  const sellNow = () => {
+    if (!selectedLead) return setError("Hãy chọn khách để bán luôn.");
+    if (!window.confirm(`Xác nhận bán luôn xe ${selected.plate} cho ${selectedLead.name} và nhận đủ tiền?`)) return;
+    const soldCar = selected;
+    perform(async () => {
+      const result = await submitQuickSale(api, {
+        car: selected,
+        leadId,
+        mode: "sell",
+        note,
+        warrantyMonths: Number(months),
+      });
+      if (result.sold) setCelebrate(soldCar);
+    }, "Đã nhận đủ tiền và xác nhận bán xe.");
+  };
   const payment = () =>
     perform(
       () =>
@@ -389,10 +405,21 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                       </button>}
                       <button
                         className="btn btn-primary btn-sm"
+                        disabled={busy || !selectedLead}
+                        onClick={() => {
+                          setNote("");
+                          setError("");
+                          setDialog("sell");
+                        }}
+                      >
+                        Bán luôn
+                      </button>
+                      <button
+                        className="btn btn-outline btn-sm"
                         disabled={busy || !showDeposit}
                         onClick={() => openDialog("deposit")}
                       >
-                        Xác nhận cọc cho khách này
+                        Nhận cọc
                       </button>
                     </div>
                   )}
@@ -543,7 +570,9 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                       ? "Ghi lịch sử liên hệ"
                       : dialog === "deposit"
                         ? "Xác nhận đặt cọc"
-                        : "Ghi nhận thanh toán"}
+                        : dialog === "sell"
+                          ? "Bán luôn · nhận đủ tiền"
+                          : "Ghi nhận thanh toán"}
                 </h3>
                 <p>
                   {selected.plate} · {selectedLead?.name || ""}
@@ -607,6 +636,15 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                 </div>
               </>
             )}
+            {dialog === "sell" && (
+              <>
+                <div className="notice">
+                  Nhận đủ <b>{money(collectibleAmount(selected, leadId))}</b> và chốt bán cho <b>{selectedLead?.name}</b>. Không ghi nhận cọc một phần.
+                </div>
+                <div className="field"><label>Thời hạn bảo hành</label><select value={months} onChange={e=>setMonths(Number(e.target.value))}>{[0,3,4,6,8,12].map(x=><option value={x} key={x}>{x?`${x} tháng`:'Không bảo hành'}</option>)}</select></div>
+                <div className="field"><label>Ghi chú giao dịch</label><textarea value={note} onChange={(e) => setNote(e.target.value)} /></div>
+              </>
+            )}
             {(dialog === "deposit" || dialog === "payment") && (
               <>
                 {dialog === "deposit" && (
@@ -615,8 +653,8 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                     <b>{selectedLead?.name}</b>. Các khoản cọc sẽ được theo dõi riêng.
                   </div>
                 )}
-                
-                {(dialog === "deposit" || dialog === "payment") && <div className="field"><label>Thời hạn bảo hành nếu thanh toán đủ</label><select value={months} onChange={e=>setMonths(Number(e.target.value))}>{[0,3,4,6,8,12].map(x=><option value={x} key={x}>{x?`${x} tháng`:'Không bảo hành'}</option>)}</select></div>}
+
+                {(dialog === "deposit" || dialog === "payment" || dialog === "sell") && <div className="field"><label>Thời hạn bảo hành nếu thanh toán đủ</label><select value={months} onChange={e=>setMonths(Number(e.target.value))}>{[0,3,4,6,8,12].map(x=><option value={x} key={x}>{x?`${x} tháng`:'Không bảo hành'}</option>)}</select></div>}
                 {dialog === "payment" && (
                   <div className="notice">
                     Số tiền còn phải thu: {money(Math.max(0,Number(offers.find(o=>o.id===offerId)?.agreedPrice||0)-(offers.find(o=>o.id===offerId)?.payments||[]).reduce((a,p)=>a+Number(p.amount),0)))}
@@ -651,11 +689,12 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                       Number(amount) >
                         (dialog === "deposit"
                           ? Number(selected.effectivePrice||selected.salePrice)
-                          : Math.max(0,Number(offers.find(o=>o.id===offerId)?.agreedPrice||0)-(offers.find(o=>o.id===offerId)?.payments||[]).reduce((a,p)=>a+Number(p.amount),0)))))
+                          : Math.max(0,Number(offers.find(o=>o.id===offerId)?.agreedPrice||0)-(offers.find(o=>o.id===offerId)?.payments||[]).reduce((a,p)=>a+Number(p.amount),0))))) ||
+                  (dialog === "sell" && !selectedLead)
                 }
                 className="btn btn-primary"
                 onClick={
-                  { lead: saveLead, activity: saveActivity, deposit, payment }[
+                  { lead: saveLead, activity: saveActivity, deposit, payment, sell: sellNow }[
                     dialog
                   ]
                 }

@@ -444,3 +444,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .yc05-dashboard .recent-panel td:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
   .yc05-dashboard .recent-panel td .status { white-space: normal; text-align: center; }
 }
+
+/* Dossier history and maintenance cost forms stay inside the page instead of stretching the table. */
+.doc-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.doc-column, .doc-editor, .maintenance-history { min-width: 0; overflow: hidden; }
+.doc-filter { padding: 14px 16px; }
+.doc-filter input { width: 100%; max-width: 100%; }
+.doc-list { display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow: auto; padding: 0 16px 16px; }
+.doc-row { width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 12px; color: inherit; }
+.doc-row.selected { background: #faf6f1; border-color: #c6a58c; }
+.doc-row b { color: #263630; font-size: 13px; }
+.doc-row span, .doc-row small { color: #71807d; font-size: 12px; overflow-wrap: anywhere; }
+.doc-editor-body { padding: 0 20px 20px; min-width: 0; }
+.doc-history-title { margin: 18px 0 4px; font-size: 15px; }
+.doc-history, .maintenance-history { min-width: 0; }
+.documents-page .field small, .maintenance-page .field small, .doc-history p { display: block; overflow-wrap: anywhere; line-height: 1.55; }
+.ops-table td:last-child { white-space: normal; vertical-align: top; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 340px; white-space: normal; }
+.modal .maintenance-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 8px; min-width: 0; }
+.modal .field .maintenance-pill { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: #344340; font-size: 13px; font-weight: 500; line-height: 1.35; cursor: pointer; }
+.modal .field .maintenance-pill span { min-width: 0; overflow-wrap: break-word; }
+.modal .field .maintenance-pill input[type=radio] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; accent-color: #925833; }
+.modal .field .maintenance-pill.active { background: #f6eee8; border-color: #c6a58c; }
+.maintenance-history-row { flex-wrap: wrap; }
+.maintenance-history-row > div:last-child { max-width: 100%; min-width: 0; }
+@media (max-width: 800px) {
+  .doc-board { grid-template-columns: 1fr; }
+  .row-actions { max-width: none; }
+}
