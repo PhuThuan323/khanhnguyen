@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectibleAmount, salePriceOf, submitQuickSale, validateQuickSale, ensureLead } from './quickSale.js';
+import { actualSaleFloor, collectibleAmount, salePriceOf, submitQuickSale, validateQuickSale, ensureLead } from './quickSale.js';
 
 test('a deposit must stay below the full sale price', () => {
   assert.match(validateQuickSale({ mode: 'deposit', amount: 100, price: 100 }), /Bán luôn/);
@@ -24,6 +24,26 @@ test('selling immediately posts the full price after discount', async () => {
   assert.equal(calls[0].body.leadId, 'l1');
 });
 
+test('immediate sale uses the actual price for the full payment without changing the listed price', async () => {
+  const calls = [];
+  const api = async (path, options) => {
+    calls.push({ path, body: options.body });
+    return { sold: true };
+  };
+  const car = { id: 'c2', salePrice: 510_000_000, discount: 10_000_000, deposits: [], status: 'FOR_SALE' };
+  const result = await submitQuickSale(api, { car, leadId: 'l2', mode: 'sell', actualPrice: 420_000_000, warrantyMonths: 12, note: 'giảm sâu' });
+  assert.equal(result.sold, true);
+  assert.equal(salePriceOf(car), 500_000_000);
+  assert.deepEqual(calls[0], { path: '/deposits/cars/c2', body: { leadId: 'l2', amount: 420_000_000, actualPrice: 420_000_000, warrantyMonths: 12, note: 'giảm sâu' } });
+  await assert.rejects(() => submitQuickSale(api, { car, leadId: 'l2', mode: 'sell', actualPrice: 0, warrantyMonths: 12 }), /giá bán/);
+  assert.equal(actualSaleFloor(car), 250_000_000);
+  await assert.rejects(() => submitQuickSale(api, { car, leadId: 'l2', mode: 'sell', actualPrice: 200_000_000, warrantyMonths: 12 }), /không được thấp hơn/);
+  const priced = { ...car, purchasePrice: 300_000_000 };
+  assert.equal(actualSaleFloor(priced), 300_000_000);
+  await assert.rejects(() => submitQuickSale(api, { car: priced, leadId: 'l2', mode: 'sell', actualPrice: 280_000_000, warrantyMonths: 12 }), /không được thấp hơn/);
+  assert.equal(calls.length, 1);
+});
+
 test('selling a car that already has a deposit collects only the remainder', async () => {
   const calls = [];
   const api = async (path, options) => {
@@ -42,6 +62,8 @@ test('selling a car that already has a deposit collects only the remainder', asy
   assert.equal(calls[0].path, '/deposits/d1/payments');
   assert.equal(calls[0].body.amount, 350);
   assert.equal(calls[0].body.warrantyMonths, 6);
+  await assert.rejects(() => submitQuickSale(api, { car, leadId: 'l1', mode: 'sell', actualPrice: 300, warrantyMonths: 6 }), /giá giao dịch theo cọc/);
+  assert.equal(calls.length, 1);
 });
 
 test('a new buyer is created before the deposit when none is selected', async () => {

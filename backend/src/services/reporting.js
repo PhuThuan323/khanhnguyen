@@ -24,11 +24,39 @@ export function periodWindow(period, anchor = todayVietnam()) {
   return { start: new Date(start.getTime() - HCM_OFFSET_MS), end: new Date(next.getTime() - HCM_OFFSET_MS), startDate: toDay(new Date(start.getTime() - HCM_OFFSET_MS)), endDateExclusive: toDay(new Date(next.getTime() - HCM_OFFSET_MS)) };
 }
 export const sumMoney = (values) => values.reduce((sum, value) => sum + Number(value || 0), 0);
+/** Cost basis stays at the first recorded sale instant, even if the displayed sale day is corrected later. */
+export function saleCostCutoff(deal) {
+  const raw = deal?.costCutoffAt || deal?.soldAt;
+  if (!raw) return null;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+export function costCountsTowardSale(deal, at) {
+  const cutoff = saleCostCutoff(deal);
+  if (!cutoff || !at) return true;
+  const when = new Date(at);
+  return Number.isNaN(when.getTime()) || when <= cutoff;
+}
+export function isPostSaleCost(deal, at) {
+  const cutoff = saleCostCutoff(deal);
+  if (!cutoff || !at) return false;
+  const when = new Date(at);
+  return !Number.isNaN(when.getTime()) && when > cutoff;
+}
+/** Move a receipt recorded on the original sale day onto the corrected day. Earlier deposits stay put. */
+export function shiftReceiptToSaleDay(timestamp, previousSoldAt, nextSoldAt) {
+  const at = new Date(timestamp);
+  const previous = new Date(previousSoldAt);
+  const next = new Date(nextSoldAt);
+  if ([at, previous, next].some(date => Number.isNaN(date.getTime()))) return at;
+  if (toDay(at) !== toDay(previous)) return at;
+  return new Date(at.getTime() + (next.getTime() - previous.getTime()));
+}
 export function summarizeFinance({ soldDeals, payments, acquiredCars, maintenance, expenses, warranty, documents = [], legacySoldCount = 0 }) {
   const salesRevenue = sumMoney(soldDeals.map(d => d.agreedPrice));
   const soldVehicleCost = sumMoney(soldDeals.map(d => d.car.purchasePrice));
-  const soldMaintenanceCost = sumMoney(soldDeals.flatMap(d => d.car.maintenance.filter(m=>!d.soldAt||!m.performedAt||new Date(m.performedAt)<=new Date(d.soldAt)).map(m=>m.amount)));
-  const soldDocumentCost = sumMoney(soldDeals.map(d => (!d.soldAt||!d.car.vehicleDocument?.createdAt||new Date(d.car.vehicleDocument.createdAt)<=new Date(d.soldAt))?d.car.vehicleDocument?.cost:0));
+  const soldMaintenanceCost = sumMoney(soldDeals.flatMap(d => d.car.maintenance.filter(m => costCountsTowardSale(d, m.performedAt)).map(m => m.amount)));
+  const soldDocumentCost = sumMoney(soldDeals.map(d => costCountsTowardSale(d, d.car.vehicleDocument?.createdAt) ? d.car.vehicleDocument?.cost : 0));
   const costOfCarsSold = soldVehicleCost + soldMaintenanceCost + soldDocumentCost;
   const purchaseCashOut = sumMoney(acquiredCars.map(c => c.purchasePrice));
   const maintenanceCashOut = sumMoney(maintenance.map(m => m.amount));
@@ -36,8 +64,8 @@ export function summarizeFinance({ soldDeals, payments, acquiredCars, maintenanc
   const warrantyExpenses = sumMoney(warranty.map(w => w.amount));
   const documentCashOut = sumMoney(documents.map(w => w.cost));
   // Costs recorded after sale affect the period incurred, not retroactively the sale month.
-  const postSaleMaintenance = sumMoney(maintenance.filter(m=>m.car?.deal?.soldAt&&m.performedAt&&new Date(m.performedAt)>new Date(m.car.deal.soldAt)).map(m=>m.amount));
-  const postSaleDocuments = sumMoney(documents.filter(d=>d.car?.deal?.soldAt&&d.createdAt&&new Date(d.createdAt)>new Date(d.car.deal.soldAt)).map(d=>d.cost));
+  const postSaleMaintenance = sumMoney(maintenance.filter(m => isPostSaleCost(m.car?.deal, m.performedAt)).map(m => m.amount));
+  const postSaleDocuments = sumMoney(documents.filter(d => isPostSaleCost(d.car?.deal, d.createdAt)).map(d => d.cost));
   const receipts = sumMoney(payments.map(p => p.amount));
   const totalCashOut = purchaseCashOut + maintenanceCashOut + operatingExpenses + warrantyExpenses + documentCashOut;
   return {

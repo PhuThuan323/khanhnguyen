@@ -3,12 +3,12 @@ import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
 import VndInput from '../../components/VndInput';
 import Fireworks from '../../components/Fireworks';
-import { money, statusText } from '../../lib/storage';
+import { money, statusText, vnDate } from '../../lib/storage';
 import { api } from '../../lib/api';
 import { useHydratedCar } from '../../lib/useHydratedCar';
 import { exportTablePdf } from '../../lib/exportPdf';
 import { usePhotoLinks } from '../../components/SecureMedia';
-import { collectibleAmount, ensureLead, salePriceOf, submitQuickSale } from '../../lib/quickSale';
+import { actualSaleFloor, collectibleAmount, ensureLead, salePriceOf, submitQuickSale } from '../../lib/quickSale';
 
 function Cover({ src }) {
   return src
@@ -32,11 +32,15 @@ export default function Inventory({ cars, onRefresh, user }) {
   const [tradeName, setTradeName] = useState('');
   const [tradePhone, setTradePhone] = useState('');
   const [tradeAmount, setTradeAmount] = useState('');
+  const [tradeActualPrice, setTradeActualPrice] = useState('');
   const [tradeNote, setTradeNote] = useState('');
   const [tradeMonths, setTradeMonths] = useState(3);
   const [tradeErr, setTradeErr] = useState('');
   const [tradeBusy, setTradeBusy] = useState(false);
   const [celebrate, setCelebrate] = useState(null);
+  const [dateEdit, setDateEdit] = useState(false);
+  const [soldDate, setSoldDate] = useState('');
+  const [dateBusy, setDateBusy] = useState(false);
   const selected = useHydratedCar(cars, selectedId);
   const trading = useHydratedCar(cars, tradeId);
   const visible = useMemo(() => cars.filter((car) => `${car.plate} ${car.brand} ${car.model} ${car.profileCode || ''} ${car.deal?.buyer?.name || ''} ${car.deal?.buyer?.phone || ''} ${(car.leads || []).map((lead) => `${lead.name} ${lead.phone}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())), [cars, query]);
@@ -47,6 +51,8 @@ export default function Inventory({ cars, onRefresh, user }) {
   const sold = visible.filter((car) => car.status === 'SOLD');
   const cost = (car) => Number(car.purchasePrice || 0) + sum(car.maintenance || []) + sum(car.warranty || []) + sum(car.commissions || []) + Number(car.vehicleDocument?.cost || 0);
   const due = trading && !trading.summary ? collectibleAmount(trading, tradeLead) : 0;
+  const lockedTradePrice = trading && ((trading.deposits || []).some(o => o.leadId === tradeLead && o.status === 'ACTIVE') || Boolean(trading.deal));
+  const editableTradePrice = tradeMode === 'sell' && !lockedTradePrice;
 
   useEffect(() => {
     if (!tradeId || !trading || trading.summary || tradeLead !== null) return;
@@ -59,6 +65,7 @@ export default function Inventory({ cars, onRefresh, user }) {
     setDiscount(String(car.discount || 0));
     setEdit(modify);
     setErr('');
+    setDateEdit(false);
   }
   function openTrade(car, mode) {
     setTradeId(car.id);
@@ -67,6 +74,7 @@ export default function Inventory({ cars, onRefresh, user }) {
     setTradeName('');
     setTradePhone('');
     setTradeAmount('');
+    setTradeActualPrice(String(salePriceOf(car)));
     setTradeNote('');
     setTradeMonths(3);
     setTradeErr('');
@@ -86,15 +94,25 @@ export default function Inventory({ cars, onRefresh, user }) {
   }
   async function submitTrade() {
     if (!trading || trading.summary) return setTradeErr('Đang tải hồ sơ xe, thử lại sau một chút.');
+    if (editableTradePrice && (!Number.isSafeInteger(Number(tradeActualPrice)) || Number(tradeActualPrice) < actualSaleFloor(trading) || Number(tradeActualPrice) > 999_999_999_999)) return setTradeErr(`Giá bán thực tế không được thấp hơn ${money(actualSaleFloor(trading))}.`);
     setTradeBusy(true);
     setTradeErr('');
     try {
       const leadId = await ensureLead(api, trading.id, { leadId: tradeLead || '', name: tradeName, phone: tradePhone });
-      const result = await submitQuickSale(api, { car: trading, leadId, mode: tradeMode, amount: Number(tradeAmount), note: tradeNote, warrantyMonths: Number(tradeMonths) });
+      const result = await submitQuickSale(api, { car: trading, leadId, mode: tradeMode, amount: Number(tradeAmount), note: tradeNote, warrantyMonths: Number(tradeMonths), ...(editableTradePrice ? { actualPrice: Number(tradeActualPrice) } : {}) });
       await onRefresh();
       setTradeId(null);
       if (result.sold) setCelebrate(trading);
     } catch (e) { setTradeErr(e.message); } finally { setTradeBusy(false); }
+  }
+  async function saveSoldDate() {
+    setErr('');
+    setDateBusy(true);
+    try {
+      await api(`/sales/cars/${selected.id}/sold-date`, { method: 'PATCH', body: { soldDate } });
+      await onRefresh();
+      setDateEdit(false);
+    } catch (e) { setErr(e.message); } finally { setDateBusy(false); }
   }
   async function exportCar(car) {
     try {
@@ -104,7 +122,7 @@ export default function Inventory({ cars, onRefresh, user }) {
       ].map(([item, amount]) => ({ item, amount: money(amount) }));
       exportTablePdf({
         title: 'BÁO CÁO TÀI CHÍNH THEO XE',
-        subtitle: `Xe: ${car.brand} ${car.model} · Biển số: ${car.plate} · Mã: ${car.profileCode} · Khách mua: ${car.deal?.buyer?.name || '—'} · Ngày bán: ${car.deal?.soldAt ? new Date(car.deal.soldAt).toLocaleDateString('vi-VN') : '—'}`,
+        subtitle: `Xe: ${car.brand} ${car.model} · Biển số: ${car.plate} · Mã: ${car.profileCode} · Khách mua: ${car.deal?.buyer?.name || '—'} · Ngày bán: ${car.deal?.soldAt ? new Date(car.deal.soldAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—'}`,
         columns: [{ key: 'item', label: 'KHOẢN MỤC', weight: 2 }, { key: 'amount', label: 'GIÁ TRỊ (VNĐ)', weight: 1 }],
         rows,
         summary: [{ label: 'TỔNG DOANH THU', value: money(report.revenue) }, { label: 'CHI PHÍ GHI NHẬN', value: money(report.cost) }, { label: 'LÃI / LỖ TẠM TÍNH', value: money(report.profit) }],
@@ -180,7 +198,18 @@ export default function Inventory({ cars, onRefresh, user }) {
             <>
               <div className="stats-strip"><div><b>{money(selected.purchasePrice)}</b><span>Giá mua</span></div><div><b>{money(sum(selected.maintenance || []))}</b><span>Bảo dưỡng</span></div><div><b>{money(sum(selected.warranty || []))}</b><span>Hậu mãi</span></div></div>
               <h4>Lịch sử khách mua</h4>
-              <p>{selected.deal?.buyer ? `${selected.deal.buyer.name} · ${selected.deal.buyer.phone} · Bán ngày ${new Date(selected.deal.soldAt).toLocaleDateString('vi-VN')}` : 'Xe chưa hoàn tất bán'}</p>
+              <p>{selected.deal?.buyer ? `${selected.deal.buyer.name} · ${selected.deal.buyer.phone} · Bán ngày ${new Date(selected.deal.soldAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}` : 'Xe chưa hoàn tất bán'}</p>
+              {selected.status === 'SOLD' && selected.deal?.soldAt && user.role === 'ADMIN' && (
+                dateEdit ? <div className="field">
+                  <label htmlFor="inventory-sold-date">Ngày bán thực tế</label>
+                  <input id="inventory-sold-date" type="date" value={soldDate} onChange={e => setSoldDate(e.target.value)} />
+                  <small>Ngày mới chuyển doanh thu và các khoản thu cùng ngày sang kỳ đó. Tiền cọc đã thu trước và giá vốn đã ghi nhận không đổi. Hạn bảo hành tính lại theo ngày mới.</small>
+                  <div className="row-actions">
+                    <button className="btn btn-primary btn-sm" type="button" disabled={dateBusy || !soldDate} onClick={saveSoldDate}>{dateBusy ? 'Đang lưu...' : 'Lưu ngày bán'}</button>
+                    <button className="btn btn-outline btn-sm" type="button" disabled={dateBusy} onClick={() => setDateEdit(false)}>Hủy</button>
+                  </div>
+                </div> : <button className="btn btn-outline btn-sm" type="button" onClick={() => { setSoldDate(vnDate(selected.deal.soldAt)); setDateEdit(true); setErr(''); }}>Chỉnh sửa ngày bán</button>
+              )}
               <h4>Bảo hành</h4>
               <p>{selected.warrantyMonths || 0} tháng · {warrantyDays(selected) > 0 ? `Còn ${warrantyDays(selected)} ngày` : 'Không còn hiệu lực'}</p>
               <h4>Chi phí bảo dưỡng</h4>
@@ -210,7 +239,7 @@ export default function Inventory({ cars, onRefresh, user }) {
           {tradeErr && <div className="error-text">{tradeErr}</div>}
           {trading.summary ? <div className="notice">Đang tải hồ sơ xe…</div> : (
             <>
-              <div className="notice">{tradeMode === 'sell' ? <>Khách trả đủ <b>{money(tradeLead ? due : salePriceOf(trading))}</b>. Xe chuyển sang đã bán, không ghi cọc một phần.</> : <>Ghi cọc một phần, nhỏ hơn giá bán <b>{money(salePriceOf(trading))}</b>. Khách trả đủ thì dùng Bán luôn.</>}</div>
+              <div className="notice">{tradeMode === 'sell' ? <>Khách trả đủ <b>{money(editableTradePrice ? Number(tradeActualPrice) : due)}</b>. {lockedTradePrice ? 'Giá theo cọc đã thỏa thuận, chỉ thu số tiền còn lại.' : 'Giá thực tế sẽ được lưu vào giao dịch, không đổi giá dự kiến.'}</> : <>Ghi cọc một phần, nhỏ hơn giá bán <b>{money(salePriceOf(trading))}</b>. Khách trả đủ thì dùng Bán luôn.</>}</div>
               <div className="field">
                 <label>Khách mua</label>
                 <select value={tradeLead || ''} onChange={(e) => setTradeLead(e.target.value)}>
@@ -224,6 +253,7 @@ export default function Inventory({ cars, onRefresh, user }) {
                   <div className="field"><label>Số điện thoại</label><input value={tradePhone} onChange={(e) => setTradePhone(e.target.value)} /></div>
                 </div>
               )}
+              {editableTradePrice && <div className="field"><label>Giá bán thực tế (VNĐ) · nhận đủ tiền</label><VndInput value={tradeActualPrice} onChange={setTradeActualPrice} /><small>Giá sàn {money(actualSaleFloor(trading))}: được giảm sâu hơn giá niêm yết, không thấp hơn giá thu mua. Chưa có giá thu mua thì sàn là một nửa giá niêm yết.</small></div>}
               {tradeMode === 'deposit' && <div className="field"><label>Số tiền cọc (VNĐ)</label><VndInput value={tradeAmount} onChange={setTradeAmount} /></div>}
               <div className="field">
                 <label>Thời hạn bảo hành nếu thanh toán đủ</label>

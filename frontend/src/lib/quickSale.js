@@ -1,3 +1,11 @@
+export function actualSaleFloor(car) {
+  const list = salePriceOf(car);
+  const purchase = Math.max(0, Math.round(Number(car?.purchasePrice || 0)));
+  if (list <= 0) return 0;
+  if (purchase > 0 && purchase < list) return purchase;
+  return Math.round(list / 2);
+}
+
 export function salePriceOf(car) {
   const raw = car?.effectivePrice != null
     ? Number(car.effectivePrice)
@@ -37,15 +45,18 @@ export async function ensureLead(api, carId, { leadId, name, phone }) {
   return created.id;
 }
 
-export async function submitQuickSale(api, { car, leadId, mode, amount, note, warrantyMonths }) {
-  const price = salePriceOf(car);
+export async function submitQuickSale(api, { car, leadId, mode, amount, note, warrantyMonths, actualPrice }) {
+  const price = mode === 'sell' && actualPrice !== undefined ? Number(actualPrice) : salePriceOf(car);
   const problem = validateQuickSale({ mode, amount: mode === 'sell' ? price : Number(amount), price });
   if (problem) throw new Error(problem);
+  if (price > 999_999_999_999) throw new Error('Giá bán vượt giới hạn VNĐ.');
   const months = Number(warrantyMonths);
   if (!Number.isInteger(months) || months < 0 || months > 120) throw new Error('Thời hạn bảo hành không hợp lệ.');
   if (!leadId) throw new Error('Hãy chọn khách mua.');
   const active = (car.deposits || []).find((offer) => offer.leadId === leadId && offer.status === 'ACTIVE');
   if (mode === 'sell') {
+    if (actualPrice !== undefined && (active || car.deal)) throw new Error('Khách đã có giá giao dịch theo cọc; không thể đổi giá bán thực tế khi thu nốt.');
+    if (actualPrice !== undefined && !(active || car.deal) && price < actualSaleFloor(car)) throw new Error(`Giá bán thực tế không được thấp hơn ${actualSaleFloor(car).toLocaleString('vi-VN')}đ.`);
     if (active) {
       const due = collectibleAmount(car, leadId);
       if (due <= 0) throw new Error('Khách này đã thanh toán đủ.');
@@ -60,7 +71,7 @@ export async function submitQuickSale(api, { car, leadId, mode, amount, note, wa
       return { sold: true, message: 'Đã nhận đủ tiền và bán xe.' };
     }
     if (car.deal) throw new Error('Xe đã có hồ sơ giao dịch. Hãy mở Kinh doanh để xử lý.');
-    const result = await api(`/deposits/cars/${car.id}`, { method: 'POST', body: { leadId, amount: price, note, warrantyMonths: months } });
+    const result = await api(`/deposits/cars/${car.id}`, { method: 'POST', body: { leadId, amount: price, note, warrantyMonths: months, ...(actualPrice !== undefined ? { actualPrice: price } : {}) } });
     return { sold: Boolean(result?.sold), message: result?.sold ? 'Đã nhận đủ tiền và bán xe.' : 'Đã ghi nhận khoản tiền.' };
   }
   if (active) throw new Error('Khách này đã có hồ sơ cọc. Hãy thu thêm trong mục Kinh doanh.');

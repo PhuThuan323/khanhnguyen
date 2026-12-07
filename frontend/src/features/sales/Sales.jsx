@@ -5,7 +5,7 @@ import VndInput from "../../components/VndInput";
 import { money, statusText } from "../../lib/storage";
 import { api } from "../../lib/api";
 import { useHydratedCar } from "../../lib/useHydratedCar";
-import { collectibleAmount, submitQuickSale } from "../../lib/quickSale";
+import { actualSaleFloor, collectibleAmount, salePriceOf, submitQuickSale } from "../../lib/quickSale";
 
 const blankLead = { name: "", tiktok: "", phone: "", address: "", note: "" };
 const activityLabels = {
@@ -28,6 +28,7 @@ export default function Sales({ cars, onRefresh, users=[] }) {
   const [activityKind, setActivityKind] = useState("CALL");
   const [activityText, setActivityText] = useState("");
   const [amount, setAmount] = useState("");
+  const [actualPrice, setActualPrice] = useState("");
   const [note, setNote] = useState("");
 
   const [months,setMonths]=useState(3);
@@ -62,6 +63,7 @@ export default function Sales({ cars, onRefresh, users=[] }) {
   const selected = useHydratedCar(cars, selectedId);
   const selectedLead = selected?.leads?.find((l) => l.id === leadId);
   const offers=selected?.deposits||[];
+  const lockedSalePrice = Boolean(selected?.deal) || offers.some(o => o.leadId === leadId && o.status === "ACTIVE");
   const activeOffers=offers.filter(o=>o.status==="ACTIVE"||o.status==="REFUND_DUE");
   const totalPaid = sumPayments(selected?.deal);
   const outstanding = Math.max(
@@ -139,7 +141,9 @@ export default function Sales({ cars, onRefresh, users=[] }) {
     );
   const sellNow = () => {
     if (!selectedLead) return setError("Hãy chọn khách để bán luôn.");
-    if (!window.confirm(`Xác nhận bán luôn xe ${selected.plate} cho ${selectedLead.name} và nhận đủ tiền?`)) return;
+    const saleAmount = lockedSalePrice ? collectibleAmount(selected, leadId) : Number(actualPrice);
+    if (!lockedSalePrice && (!Number.isSafeInteger(saleAmount) || saleAmount < actualSaleFloor(selected) || saleAmount > 999_999_999_999)) return setError(`Giá bán thực tế không được thấp hơn ${money(actualSaleFloor(selected))}.`);
+    if (!window.confirm(`Xác nhận bán luôn xe ${selected.plate} cho ${selectedLead.name} và nhận ${money(saleAmount)}?`)) return;
     const soldCar = selected;
     perform(async () => {
       const result = await submitQuickSale(api, {
@@ -148,6 +152,7 @@ export default function Sales({ cars, onRefresh, users=[] }) {
         mode: "sell",
         note,
         warrantyMonths: Number(months),
+        ...(!lockedSalePrice ? { actualPrice: saleAmount } : {}),
       });
       if (result.sold) setCelebrate(soldCar);
     }, "Đã nhận đủ tiền và xác nhận bán xe.");
@@ -407,9 +412,8 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                         className="btn btn-primary btn-sm"
                         disabled={busy || !selectedLead}
                         onClick={() => {
-                          setNote("");
-                          setError("");
-                          setDialog("sell");
+                          openDialog("sell");
+                          setActualPrice(String(salePriceOf(selected)));
                         }}
                       >
                         Bán luôn
@@ -639,8 +643,9 @@ export default function Sales({ cars, onRefresh, users=[] }) {
             {dialog === "sell" && (
               <>
                 <div className="notice">
-                  Nhận đủ <b>{money(collectibleAmount(selected, leadId))}</b> và chốt bán cho <b>{selectedLead?.name}</b>. Không ghi nhận cọc một phần.
+                  Nhận đủ <b>{money(lockedSalePrice ? collectibleAmount(selected, leadId) : Number(actualPrice))}</b> và chốt bán cho <b>{selectedLead?.name}</b>. {lockedSalePrice ? 'Giá đã thỏa thuận theo cọc, không đổi khi thu nốt.' : 'Giá thực tế được lưu vào giao dịch, không đổi giá niêm yết.'}
                 </div>
+                {!lockedSalePrice && <div className="field"><label>Giá bán thực tế (VNĐ) · nhận đủ tiền</label><VndInput value={actualPrice} onChange={setActualPrice} /><small>Giá sàn {money(actualSaleFloor(selected))}: được giảm sâu hơn giá niêm yết, không thấp hơn giá thu mua. Chưa có giá thu mua thì sàn là một nửa giá niêm yết.</small></div>}
                 <div className="field"><label>Thời hạn bảo hành</label><select value={months} onChange={e=>setMonths(Number(e.target.value))}>{[0,3,4,6,8,12].map(x=><option value={x} key={x}>{x?`${x} tháng`:'Không bảo hành'}</option>)}</select></div>
                 <div className="field"><label>Ghi chú giao dịch</label><textarea value={note} onChange={(e) => setNote(e.target.value)} /></div>
               </>
@@ -690,7 +695,7 @@ export default function Sales({ cars, onRefresh, users=[] }) {
                         (dialog === "deposit"
                           ? Number(selected.effectivePrice||selected.salePrice)
                           : Math.max(0,Number(offers.find(o=>o.id===offerId)?.agreedPrice||0)-(offers.find(o=>o.id===offerId)?.payments||[]).reduce((a,p)=>a+Number(p.amount),0))))) ||
-                  (dialog === "sell" && !selectedLead)
+                  (dialog === "sell" && (!selectedLead || (!lockedSalePrice && (!Number.isSafeInteger(Number(actualPrice)) || Number(actualPrice) < actualSaleFloor(selected) || Number(actualPrice) > 999_999_999_999))))
                 }
                 className="btn btn-primary"
                 onClick={

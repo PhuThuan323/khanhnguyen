@@ -5,6 +5,7 @@ import { adminOnly } from '../middleware/auth.js';
 import { amountField, audit, forbiddenNotFound } from '../lib.js';
 import { canAcceptDeposit, positiveVnd, remainingBalance, salePaidInFull } from '../services/salesLogic.js';
 import {addWarrantyMonths} from '../services/depositRules.js';
+import {shiftReceiptToSaleDay} from '../services/reporting.js';
 
 const router = Router();
 router.use(adminOnly);
@@ -87,7 +88,7 @@ router.post('/cars/:carId/sold', async (req, res, next) => {
       const months=Number(req.body?.warrantyMonths||0);if(!Number.isInteger(months)||months<0||months>120)return {error:'Thời hạn bảo hành không hợp lệ.'};
       const until=addWarrantyMonths(now,months);
       await tx.car.update({where:{id:req.params.carId},data:{warrantyMonths:months,warrantyUntil:until}});
-      await tx.carDeal.update({ where: { id: deal.id }, data: { soldAt: now } });
+      await tx.carDeal.update({ where: { id: deal.id }, data: { soldAt: now, costCutoffAt: deal.costCutoffAt || now } });
       await tx.car.update({ where: { id: req.params.carId }, data: { status: 'SOLD' } });
       await audit(tx, req.user.id, 'CAR_SOLD', req.params.carId, { dealId: deal.id, buyerLeadId: deal.buyerLeadId, soldAt: now.toISOString() });
       return { soldAt: now.toISOString() };
@@ -97,6 +98,50 @@ router.post('/cars/:carId/sold', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+
+// Correct the recorded sale day. Cash received that day follows it; the cost cutoff and earlier deposits do not.
+router.patch('/cars/:carId/sold-date', async (req, res, next) => {
+  try {
+    const { soldDate } = z.object({ soldDate: z.iso.date() }).strict().parse(req.body);
+    const output = await prisma.$transaction(async tx => {
+      const locked = await tx.car.updateMany({ where: { id: req.params.carId, status: 'SOLD' }, data: { updatedAt: new Date() } });
+      if (!locked.count) return { error: 'Chỉ được sửa ngày bán của xe đã bán.' };
+      const deal = await tx.carDeal.findUnique({ where: { carId: req.params.carId } });
+      if (!deal?.soldAt) return { error: 'Xe chưa có hồ sơ bán hợp lệ.' };
+      const car = await tx.car.findUnique({ where: { id: req.params.carId }, select: { warrantyMonths: true } });
+      const previous = new Date(deal.soldAt);
+      const costCutoffAt = deal.costCutoffAt ? new Date(deal.costCutoffAt) : previous;
+      // Date-only correction: noon in Vietnam keeps the chosen day in local and UTC month reports.
+      const soldAt = new Date(`${soldDate}T12:00:00+07:00`);
+      const warrantyUntil = addWarrantyMonths(soldAt, car.warrantyMonths);
+      const depositedAt = shiftReceiptToSaleDay(deal.depositedAt, previous, soldAt);
+      await tx.carDeal.update({ where: { id: deal.id }, data: { soldAt, costCutoffAt, depositedAt } });
+      let receiptsMoved = 0;
+      const salePayments = await tx.salePayment.findMany({ where: { dealId: deal.id } });
+      for (const payment of salePayments) {
+        const receivedAt = shiftReceiptToSaleDay(payment.receivedAt, previous, soldAt);
+        if (receivedAt.getTime() === new Date(payment.receivedAt).getTime()) continue;
+        await tx.salePayment.update({ where: { id: payment.id }, data: { receivedAt } });
+        receiptsMoved += 1;
+      }
+      const won = await tx.carDeposit.findFirst({ where: { carId: req.params.carId, leadId: deal.buyerLeadId, status: 'WON' }, include: { payments: true } });
+      for (const payment of won?.payments || []) {
+        const createdAt = shiftReceiptToSaleDay(payment.createdAt, previous, soldAt);
+        if (createdAt.getTime() === new Date(payment.createdAt).getTime()) continue;
+        await tx.carDepositPayment.update({ where: { id: payment.id }, data: { createdAt } });
+        receiptsMoved += 1;
+      }
+      await tx.car.update({ where: { id: req.params.carId }, data: { warrantyUntil } });
+      await audit(tx, req.user.id, 'CAR_SOLD_DATE_CORRECTED', req.params.carId, {
+        dealId: deal.id, before: previous.toISOString(), after: soldAt.toISOString(),
+        costCutoffAt: costCutoffAt.toISOString(), receiptsMoved,
+      });
+      return { soldAt: soldAt.toISOString(), warrantyUntil, costCutoffAt: costCutoffAt.toISOString(), receiptsMoved };
+    });
+    if (output.error) return res.status(409).json({ message: output.error });
+    res.json({ ok: true, ...output });
+  } catch (e) { next(e); }
+});
 
 // YC01: cancel/return/compensate deposit and reopen car. Preserve settlement ledger.
 router.post('/cars/:carId/settle-deposit',async(req,res,next)=>{try{

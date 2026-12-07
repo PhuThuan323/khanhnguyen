@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db.js';
 import { adminOnly } from '../middleware/auth.js';
 import { audit, amountField } from '../lib.js';
-import {paidTotal,validateSettlement,settleStatus,addWarrantyMonths} from '../services/depositRules.js';
+import {paidTotal,validateSettlement,settleStatus,addWarrantyMonths,actualSaleFloor} from '../services/depositRules.js';
 
 const router=Router();
 router.use(adminOnly);
@@ -21,7 +21,7 @@ router.get('/cars/:carId',async(req,res,next)=>{try{
 }catch(e){next(e)}});
 
 router.post('/cars/:carId',async(req,res,next)=>{try{
- const d=z.object({leadId:z.string().min(1),amount:positive,note:z.string().max(1000).optional(),warrantyMonths:z.number().int().min(0).max(120).default(3)}).parse(req.body);
+ const d=z.object({leadId:z.string().min(1),amount:positive,note:z.string().max(1000).optional(),warrantyMonths:z.number().int().min(0).max(120).default(3),actualPrice:positive.optional()}).parse(req.body);
  const result=await prisma.$transaction(async tx=>{
   const lock=await tx.car.updateMany({where:{id:req.params.carId,status:{in:['FOR_SALE','CUSTOMER_CLOSED','DEPOSITED']}},data:{updatedAt:new Date()}});
   if(!lock.count)return {error:'Xe chưa mở bán hoặc đã bán.'};
@@ -29,14 +29,18 @@ router.post('/cars/:carId',async(req,res,next)=>{try{
   const lead=await tx.salesLead.findFirst({where:{id:d.leadId,carId:req.params.carId}});
   if(!lead)return {error:'Khách không thuộc hồ sơ xe.'};
   const car=await tx.car.findUnique({where:{id:req.params.carId}});
-  const price=Math.round(Number(car.salePrice||0)-Number(car.discount||0));
+  const list=Math.round(Number(car.salePrice||0)-Number(car.discount||0));
+  const price=d.actualPrice??list;
+  if(d.actualPrice!==undefined&&d.amount!==d.actualPrice)return {error:'Giá bán thực tế chỉ dùng khi bán luôn và nhận đủ tiền.'};
+  if(d.actualPrice!==undefined&&d.actualPrice<actualSaleFloor(car))return {error:`Giá bán thực tế không được thấp hơn ${actualSaleFloor(car).toLocaleString('vi-VN')}đ.`};
   if(price<=0||d.amount>price)return {error:'Tiền cọc không được vượt giá bán sau giảm.'};
+  const now=new Date();
   const offer=await tx.carDeposit.create({data:{carId:req.params.carId,leadId:lead.id,agreedPrice:price,collectorIds:[req.user.id],note:d.note,createdById:req.user.id}});
-  await tx.carDepositPayment.create({data:{depositId:offer.id,kind:'DEPOSIT',amount:d.amount,collectorIds:[req.user.id],note:d.note,createdById:req.user.id}});
+  await tx.carDepositPayment.create({data:{depositId:offer.id,kind:'DEPOSIT',amount:d.amount,collectorIds:[req.user.id],note:d.note,createdById:req.user.id,createdAt:now}});
   if(d.amount===price){
    // Full payment in the first transaction wins immediately, without needing an extra manual confirmation.
-   const now=new Date(),until=addWarrantyMonths(now,d.warrantyMonths);
-   const deal=await tx.carDeal.create({data:{carId:req.params.carId,buyerLeadId:lead.id,agreedPrice:price,createdById:req.user.id,depositedAt:now,soldAt:now}});
+   const until=addWarrantyMonths(now,d.warrantyMonths);
+   const deal=await tx.carDeal.create({data:{carId:req.params.carId,buyerLeadId:lead.id,agreedPrice:price,createdById:req.user.id,depositedAt:now,soldAt:now,costCutoffAt:now}});
    await tx.salePayment.create({data:{dealId:deal.id,kind:'DEPOSIT',amount:d.amount,createdById:req.user.id,collectorIds:[req.user.id],note:d.note,receivedAt:now}});
    await tx.carDeposit.update({where:{id:offer.id},data:{status:'WON'}});
    await tx.carDeposit.updateMany({where:{carId:req.params.carId,status:'ACTIVE',id:{not:offer.id}},data:{status:'REFUND_DUE'}});
@@ -64,7 +68,7 @@ router.post('/:offerId/payments',async(req,res,next)=>{try{
   let sold=false;
   if(total+d.amount===price){
    const now=new Date();const until=addWarrantyMonths(now,d.warrantyMonths);
-   const deal=await tx.carDeal.create({data:{carId:offer.carId,buyerLeadId:offer.leadId,agreedPrice:offer.agreedPrice,createdById:req.user.id,depositedAt:offer.createdAt,soldAt:now}});
+   const deal=await tx.carDeal.create({data:{carId:offer.carId,buyerLeadId:offer.leadId,agreedPrice:offer.agreedPrice,createdById:req.user.id,depositedAt:offer.createdAt,soldAt:now,costCutoffAt:now}});
    const all=[...offer.payments,{amount:d.amount,kind:'BALANCE',note:d.note,collectorIds:[req.user.id],createdAt:now}];
    for(const p of all)await tx.salePayment.create({data:{dealId:deal.id,kind:p.kind,amount:p.amount,note:p.note||null,collectorIds:p.collectorIds||[],createdById:req.user.id,receivedAt:p.createdAt}});
    await tx.carDeposit.update({where:{id:offer.id},data:{status:'WON'}});

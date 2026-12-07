@@ -214,6 +214,7 @@ model CarDeal {
   createdById String
   depositedAt DateTime @default(now())
   soldAt DateTime?
+  costCutoffAt DateTime?
   createdAt DateTime @default(now())
   car Car @relation(fields: [carId], references: [id], onDelete: Restrict)
   buyer SalesLead @relation(fields: [buyerLeadId], references: [id], onDelete: Restrict)

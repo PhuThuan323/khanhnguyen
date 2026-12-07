@@ -65,8 +65,8 @@ export default function App(){
   const [error,setError]=useState(''),[refreshing,setRefreshing]=useState(false),[sidebarOpen,setSidebarOpen]=useState(false);
   const cache={cars:useQuery({queryKey:['garage','cars'],queryFn:()=>api('/cars?view=summary'),enabled:!!user,staleTime:45_000}),
     users:useQuery({queryKey:['garage','users'],queryFn:()=>api('/users'),enabled:!!user&&user.role==='ADMIN',staleTime:120_000}),
-    expenses:useQuery({queryKey:['garage','expenses'],queryFn:()=>api('/operations/expenses'),enabled:!!user&&user.role==='ADMIN',staleTime:45_000}),
-    warranty:useQuery({queryKey:['garage','warranty'],queryFn:()=>api('/operations/warranty'),enabled:!!user,staleTime:45_000})};
+    expenses:useQuery({queryKey:['garage','expenses'],queryFn:()=>api('/operations/expenses'),enabled:!!user,staleTime:45_000}),
+    warranty:useQuery({queryKey:['garage','warranty'],queryFn:()=>api('/operations/warranty'),enabled:!!user&&user.role==='ADMIN',staleTime:45_000})};
   const cars=cache.cars.data||[],users=cache.users.data||[],expenses=cache.expenses.data||[],warranty=cache.warranty.data||[];
   const logout=useCallback(()=>{setToken('');setUser(null);queryClient.removeQueries({queryKey:['garage']});setPage('inspection')},[queryClient]);
   const login=useCallback((u)=>{setUser(u);setPage(u.role==='ADMIN'?'dashboard':'inspection')},[]);

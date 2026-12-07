@@ -21,6 +21,15 @@ export function validateSettlement(reason,received,returned,penalty) {
   if (!settleStatus(reason))return 'Loại xử lý cọc không hợp lệ.';
   return null;
 }
+/** Deep discount may go below the listed price, but not below cost, and never down to a token amount. */
+export function actualSaleFloor(car) {
+  const list = Math.max(0, Math.round(Number(car?.salePrice || 0) - Number(car?.discount || 0)));
+  const purchase = Math.max(0, Math.round(Number(car?.purchasePrice || 0)));
+  if (list <= 0) return 0;
+  if (purchase > 0 && purchase < list) return purchase;
+  return Math.round(list / 2);
+}
+
 /** Clamp to month-end, including leap-year Feb 29. */
 export function addWarrantyMonths(date,months) {
   if(!Number.isInteger(months)||months<0||months>120)throw Error('Thời hạn bảo hành không hợp lệ.');
