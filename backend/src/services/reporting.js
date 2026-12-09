@@ -7,8 +7,16 @@ const dayIndex = ymd => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === ymd ? date : null;
 };
 export function todayVietnam() { return toDay(new Date()); }
-export function periodWindow(period, anchor = todayVietnam()) {
-  if (!['week', 'month'].includes(period)) throw new Error('Chỉ hỗ trợ báo cáo tuần hoặc tháng.');
+export function periodWindow(period, anchor = todayVietnam(), bounds = {}) {
+  if (period === 'range') {
+    const from = dayIndex(bounds.from);
+    const to = dayIndex(bounds.to);
+    if (!from || !to) throw new Error('Khoảng ngày không hợp lệ (YYYY-MM-DD).');
+    if (from.getTime() > to.getTime()) throw new Error('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
+    const next = new Date(to.getTime() + ONE_DAY);
+    return { start: new Date(from.getTime() - HCM_OFFSET_MS), end: new Date(next.getTime() - HCM_OFFSET_MS), startDate: bounds.from, endDateExclusive: toDay(new Date(next.getTime() - HCM_OFFSET_MS)) };
+  }
+  if (!['week', 'month'].includes(period)) throw new Error('Chỉ hỗ trợ báo cáo tuần, tháng hoặc khoảng ngày.');
   const day = dayIndex(anchor);
   if (!day) throw new Error('Ngày báo cáo không hợp lệ (YYYY-MM-DD).');
   let start;
@@ -24,6 +32,20 @@ export function periodWindow(period, anchor = todayVietnam()) {
   return { start: new Date(start.getTime() - HCM_OFFSET_MS), end: new Date(next.getTime() - HCM_OFFSET_MS), startDate: toDay(new Date(start.getTime() - HCM_OFFSET_MS)), endDateExclusive: toDay(new Date(next.getTime() - HCM_OFFSET_MS)) };
 }
 export const sumMoney = (values) => values.reduce((sum, value) => sum + Number(value || 0), 0);
+/** Cash handed to an employee is not an operating expense. Spent is the employee-assigned expense in the same window. */
+export function employeeCashBalances(handovers = [], expenses = [], names = new Map()) {
+  const rows = new Map();
+  const touch = (id) => {
+    if (!rows.has(id)) rows.set(id, { employeeId: id, name: names.get(id) || 'Nhân viên không xác định', received: 0, spent: 0 });
+    return rows.get(id);
+  };
+  for (const handover of handovers) touch(handover.employeeId).received += Number(handover.amount || 0);
+  for (const expense of expenses) {
+    if (expense.payeeType !== 'EMPLOYEE' || !expense.assignedToId) continue;
+    touch(expense.assignedToId).spent += Number(expense.amount || 0);
+  }
+  return [...rows.values()].map((row) => ({ ...row, remaining: row.received - row.spent })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
 /** Cost basis stays at the first recorded sale instant, even if the displayed sale day is corrected later. */
 export function saleCostCutoff(deal) {
   const raw = deal?.costCutoffAt || deal?.soldAt;

@@ -74,6 +74,35 @@ router.delete('/expenses/:id',adminOnly,async(req,res,next)=>{try{
  await audit(prisma,req.user.id,'OPERATING_EXPENSE_DELETED',null,{expenseId:old.id,amount:Number(old.amount)});
  res.json({ok:true});
 }catch(e){next(e)}});
+const handoverView=row=>({...row,amount:Number(row.amount),date:row.date.toISOString().slice(0,10)});
+async function activeEmployee(id){const staff=await prisma.user.findUnique({where:{id},select:{id:true,active:true}});return staff?.active?staff:null}
+router.get('/handovers',adminOnly,async(req,res,next)=>{try{
+ const rows=await prisma.employeeHandover.findMany({orderBy:{date:'desc'}});res.json(rows.map(handoverView));
+}catch(e){next(e)}});
+router.post('/handovers',adminOnly,async(req,res,next)=>{try{
+ const d=z.object({employeeId:z.string().min(1),amount:amountField,date:z.iso.date(),note:z.string().trim().max(2000).optional()}).parse(req.body);
+ if(d.amount<=0)return res.status(400).json({message:'Số tiền bàn giao phải lớn hơn 0 VNĐ.'});
+ if(!await activeEmployee(d.employeeId))return res.status(400).json({message:'Nhân viên nhận tiền không tồn tại hoặc đã bị khóa.'});
+ const out=await prisma.employeeHandover.create({data:{employeeId:d.employeeId,amount:d.amount,note:d.note||null,date:parseDate(d.date),createdBy:req.user.id}});
+ await audit(prisma,req.user.id,'EMPLOYEE_HANDOVER_ADDED',null,{handoverId:out.id,employeeId:d.employeeId,amount:d.amount});
+ res.status(201).json(handoverView(out));
+}catch(e){next(e)}});
+router.patch('/handovers/:id',adminOnly,async(req,res,next)=>{try{
+ const d=z.object({employeeId:z.string().min(1).optional(),amount:amountField.optional(),date:z.iso.date().optional(),note:z.string().trim().max(2000).nullable().optional()}).strict().parse(req.body);
+ const old=await prisma.employeeHandover.findUnique({where:{id:req.params.id}});if(!old)return forbiddenNotFound(res);
+ if(d.amount!==undefined&&d.amount<=0)return res.status(400).json({message:'Số tiền bàn giao phải lớn hơn 0 VNĐ.'});
+ const employeeId=d.employeeId||old.employeeId;
+ if(!await activeEmployee(employeeId))return res.status(400).json({message:'Nhân viên nhận tiền không tồn tại hoặc đã bị khóa.'});
+ const out=await prisma.employeeHandover.update({where:{id:old.id},data:{employeeId,...(d.amount!==undefined?{amount:d.amount}:{}),...(d.date?{date:parseDate(d.date)}:{}),...(d.note!==undefined?{note:d.note||null}:{})}});
+ await audit(prisma,req.user.id,'EMPLOYEE_HANDOVER_EDITED',null,{handoverId:out.id,oldAmount:Number(old.amount),newAmount:Number(out.amount)});
+ res.json(handoverView(out));
+}catch(e){next(e)}});
+router.delete('/handovers/:id',adminOnly,async(req,res,next)=>{try{
+ const old=await prisma.employeeHandover.findUnique({where:{id:req.params.id}});if(!old)return forbiddenNotFound(res);
+ await prisma.employeeHandover.delete({where:{id:old.id}});
+ await audit(prisma,req.user.id,'EMPLOYEE_HANDOVER_DELETED',null,{handoverId:old.id,employeeId:old.employeeId,amount:Number(old.amount)});
+ res.json({ok:true});
+}catch(e){next(e)}});
 router.patch('/warranty/:id',adminOnly,async(req,res,next)=>{try{const d=z.object({description:nameField.optional(),amount:amountField.optional(),date:z.iso.date().optional()}).strict().parse(req.body);const x=await prisma.warrantyRecord.update({where:{id:req.params.id},data:{...d,...(d.date?{date:parseDate(d.date)}:{})}});await audit(prisma,req.user.id,'WARRANTY_EDITED',x.carId,{id:x.id});res.json({...x,amount:Number(x.amount)})}catch(e){next(e)}});
 router.delete('/warranty/:id',adminOnly,async(req,res,next)=>{try{const x=await prisma.warrantyRecord.delete({where:{id:req.params.id}});await audit(prisma,req.user.id,'WARRANTY_DELETED',x.carId,{id:x.id,amount:Number(x.amount)});res.json({ok:true})}catch(e){next(e)}});
 

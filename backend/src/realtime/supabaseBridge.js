@@ -7,7 +7,7 @@ const TABLE_SCOPE={
  Car:'/api/cars',CarDeal:'/api/cars',CarDeposit:'/api/cars',CarDepositPayment:'/api/cars',CarDepositRefund:'/api/cars',
  MaintenanceRecord:'/api/cars',InspectionBlock:'/api/cars',InspectionComment:'/api/cars',InspectionPhoto:'/api/cars',
  SalesLead:'/api/cars',SaleCommission:'/api/cars',VehicleDocument:'/api/documents',
- Expense:'/api/operations/expenses',WarrantyRecord:'/api/operations/warranty',User:'/api/users',
+ Expense:'/api/operations/expenses',EmployeeHandover:'/api/operations/handovers',WarrantyRecord:'/api/operations/warranty',User:'/api/users',
 };
 export function startSupabaseBridge(){
  const url=process.env.SUPABASE_URL,secret=process.env.SUPABASE_SERVICE_ROLE_KEY;

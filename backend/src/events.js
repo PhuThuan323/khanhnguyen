@@ -7,7 +7,7 @@ export function extractCarId(route){
  return matched && matched[1]!=='lookup' ? decodeURIComponent(matched[1]) : null;
 }
 export function broadcastMutation(route){
- const scope=route.startsWith('/api/operations/expenses')?'expenses':route.startsWith('/api/users')?'users':route.startsWith('/api/operations/warranty')?'warranty':route.startsWith('/api/documents')?'cars':route.startsWith('/api/reports')?'reports':'cars';
+ const scope=route.startsWith('/api/operations/handovers')?'handovers':route.startsWith('/api/operations/expenses')?'expenses':route.startsWith('/api/users')?'users':route.startsWith('/api/operations/warranty')?'warranty':route.startsWith('/api/documents')?'cars':route.startsWith('/api/reports')?'reports':'cars';
  const carId=extractCarId(route);
  bus.emit('change',{scope,carId,at:Date.now()});
 }

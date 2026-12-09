@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { adminOnly } from '../middleware/auth.js';
-import { periodWindow, summarizeFinance, costCountsTowardSale } from '../services/reporting.js';
+import { periodWindow, summarizeFinance, costCountsTowardSale, employeeCashBalances } from '../services/reporting.js';
 const router = Router();
 router.use(adminOnly);
 
@@ -10,9 +10,9 @@ router.get('/finance', async (req, res, next) => {
     const period = String(req.query.period || 'month');
     const anchor = typeof req.query.anchor === 'string' ? req.query.anchor : undefined;
     let w;
-    try { w = periodWindow(period, anchor); } catch (e) { return res.status(400).json({ message: e.message }); }
+    try { w = periodWindow(period, anchor, { from: req.query.from, to: req.query.to }); } catch (e) { return res.status(400).json({ message: e.message }); }
     const interval = { gte: w.start, lt: w.end };
-    const [soldDeals, payments, acquiredCars, maintenance, expenses, warranty, legacySoldCount, newPayments, refunds, commissions, documents] = await Promise.all([
+    const [soldDeals, payments, acquiredCars, maintenance, expenses, warranty, legacySoldCount, newPayments, refunds, commissions, documents, handovers] = await Promise.all([
       prisma.carDeal.findMany({ where: { soldAt: interval }, include: { buyer: { select: { name: true, phone: true } }, car: { select: { plate: true, brand: true, model: true, purchasePrice: true, vehicleDocument:{select:{cost:true,createdAt:true}}, maintenance: { select: { amount: true,performedAt:true } } } } }, orderBy: { soldAt: 'desc' } }),
       prisma.salePayment.findMany({ where: { receivedAt: interval }, include: { deal: { select: { car: { select: { id:true,plate: true } }, buyer: { select: { name: true } } } } }, orderBy: { receivedAt: 'desc' } }),
       prisma.car.findMany({ where: { createdAt: interval }, select: { purchasePrice: true } }),
@@ -24,9 +24,10 @@ router.get('/finance', async (req, res, next) => {
       prisma.carDepositRefund.findMany({ where: { createdAt: interval }, select: { returnedAmount: true, penaltyAmount: true, reason: true, deposit: { select: { payments: { select: { amount: true } } } } } }),
       prisma.saleCommission.findMany({ where: { createdAt: interval }, select: { amount: true } }),
       prisma.vehicleDocument.findMany({ where: { createdAt: interval }, select: { cost: true, createdAt: true, car: { select: { deal: { select: { soldAt: true, costCutoffAt: true } } } } } }),
+      prisma.employeeHandover.findMany({ where: { date: interval }, select: { employeeId: true, amount: true } }),
     ]);
     const candidateIds = [...new Set(payments.map((payment) => payment.deal?.car?.id).filter(Boolean))];
-    const employeeIds = [...new Set(expenses.map((expense) => expense.assignedToId).filter(Boolean))];
+    const employeeIds = [...new Set([...expenses.map((expense) => expense.assignedToId), ...handovers.map((handover) => handover.employeeId)].filter(Boolean))];
     const [modernRows, users] = await Promise.all([
       candidateIds.length ? prisma.carDeposit.findMany({ where: { carId: { in: candidateIds } }, select: { carId: true }, distinct: ['carId'] }) : [],
       employeeIds.length ? prisma.user.findMany({ where: { id: { in: employeeIds } }, select: { id: true, name: true } }) : [],
@@ -56,6 +57,7 @@ router.get('/finance', async (req, res, next) => {
       soldCars: soldDeals.map(d => ({ carId: d.carId, plate: d.car.plate, vehicle: `${d.car.brand} ${d.car.model}`, buyer: d.buyer.name, soldAt: d.soldAt, revenue: Number(d.agreedPrice), cost: Number(d.car.purchasePrice || 0) + d.car.maintenance.filter(m => costCountsTowardSale(d, m.performedAt)).reduce((sum, m) => sum + Number(m.amount), 0) + (costCountsTowardSale(d, d.car.vehicleDocument?.createdAt) ? Number(d.car.vehicleDocument?.cost || 0) : 0) })),
       paymentHistory: [...oldPayments.map(p=>({id:p.id,car:p.deal.car.plate,buyer:p.deal.buyer.name,kind:p.kind,amount:Number(p.amount),receivedAt:p.receivedAt})),...newPayments.map(p=>({id:p.id,car:p.deposit.car.plate,buyer:p.deposit.lead.name,kind:p.kind,amount:Number(p.amount),receivedAt:p.createdAt}))].sort((a,b)=>new Date(b.receivedAt)-new Date(a.receivedAt)),
       expenseBreakdown: Object.entries(expenses.reduce((map, e) => { map[e.category] = (map[e.category] || 0) + Number(e.amount); return map; }, {})).map(([category, amount]) => ({ category, amount })),
+      employeeBalances: employeeCashBalances(handovers, expenses, byId),
     });
   } catch (e) { next(e); }
 });

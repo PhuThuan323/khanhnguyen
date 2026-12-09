@@ -251,6 +251,19 @@ model Expense {
   createdAt DateTime @default(now())
 }
 
+// Cash the admin hands to an employee. It is not an operating expense until the employee records a spend.
+model EmployeeHandover {
+  id String @id @default(cuid())
+  employeeId String
+  amount Decimal @db.Decimal(15,2)
+  note String? @db.Text
+  date DateTime
+  createdBy String
+  createdAt DateTime @default(now())
+  @@index([employeeId, date])
+  @@index([date])
+}
+
 model WarrantyRecord {
   id String @id @default(cuid())
   carId String

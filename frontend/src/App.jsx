@@ -66,8 +66,9 @@ export default function App(){
   const cache={cars:useQuery({queryKey:['garage','cars'],queryFn:()=>api('/cars?view=summary'),enabled:!!user,staleTime:45_000}),
     users:useQuery({queryKey:['garage','users'],queryFn:()=>api('/users'),enabled:!!user&&user.role==='ADMIN',staleTime:120_000}),
     expenses:useQuery({queryKey:['garage','expenses'],queryFn:()=>api('/operations/expenses'),enabled:!!user,staleTime:45_000}),
+    handovers:useQuery({queryKey:['garage','handovers'],queryFn:()=>api('/operations/handovers'),enabled:!!user&&user.role==='ADMIN',staleTime:45_000}),
     warranty:useQuery({queryKey:['garage','warranty'],queryFn:()=>api('/operations/warranty'),enabled:!!user&&user.role==='ADMIN',staleTime:45_000})};
-  const cars=cache.cars.data||[],users=cache.users.data||[],expenses=cache.expenses.data||[],warranty=cache.warranty.data||[];
+  const cars=cache.cars.data||[],users=cache.users.data||[],expenses=cache.expenses.data||[],handovers=cache.handovers.data||[],warranty=cache.warranty.data||[];
   const logout=useCallback(()=>{setToken('');setUser(null);queryClient.removeQueries({queryKey:['garage']});setPage('inspection')},[queryClient]);
   const login=useCallback((u)=>{setUser(u);setPage(u.role==='ADMIN'?'dashboard':'inspection')},[]);
   useEffect(()=>{
@@ -81,22 +82,22 @@ export default function App(){
     setRefreshing(true);
     try{
       // Deduplicate concurrent loads, reuse cached queries and refetch only invalidated scopes.
-      await Promise.all(target.filter(scope=>scope!=='users'||user.role==='ADMIN').filter(scope=>scope!=='warranty'||user.role==='ADMIN').map(async(scope)=>{
+      await Promise.all(target.filter(scope=>scope!=='users'||user.role==='ADMIN').filter(scope=>scope!=='warranty'||user.role==='ADMIN').filter(scope=>scope!=='handovers'||user.role==='ADMIN').map(async(scope)=>{
         await queryClient.invalidateQueries({queryKey:['garage',scope]});
       }));
       setError('');
     }catch(e){setError(e.message)}finally{setRefreshing(false)}
   },[user,queryClient]);
   useEffect(()=>{if(!user)return;
-    const errors=[cache.cars,cache.users,cache.expenses,cache.warranty].filter(q=>q.isError).map(q=>q.error?.message).filter(Boolean);
+    const errors=[cache.cars,cache.users,cache.expenses,cache.handovers,cache.warranty].filter(q=>q.isError).map(q=>q.error?.message).filter(Boolean);
     if(errors.length)setError(errors[0]);
-  },[user,cache.cars.isError,cache.users.isError,cache.expenses.isError,cache.warranty.isError]);
+  },[user,cache.cars.isError,cache.users.isError,cache.expenses.isError,cache.handovers.isError,cache.warranty.isError]);
   useEffect(()=>{
     if(!user)return;
     let timer=null;const pending=new Set();
     const flush=()=>{timer=null;const scopes=[...pending];pending.clear();if(scopes.length)onRefresh(scopes);setLiveVersion(v=>v+1)};
     const queue=event=>{
-      const scope=event.scope==='warranty'?'warranty':event.scope==='expenses'?'expenses':event.scope==='users'?'users':'cars';
+      const scope=event.scope==='warranty'?'warranty':event.scope==='expenses'?'expenses':event.scope==='handovers'?'handovers':event.scope==='users'?'users':'cars';
       // If a car identifier is available, update that one cached car from the detail API.
       // The fallback refresh still handles changes to list membership and derived reports.
       if(scope==='cars'&&event.carId){
@@ -113,7 +114,7 @@ export default function App(){
       if(!timer)timer=setTimeout(flush,400);
     };
     const stop=startLiveSync(getToken,queue);
-    const revalidate=()=>{if(!document.hidden)onRefresh(['cars','expenses','warranty'])};
+    const revalidate=()=>{if(!document.hidden)onRefresh(['cars','expenses','handovers','warranty'])};
     document.addEventListener('visibilitychange',revalidate);
     window.addEventListener('focus',revalidate);
     const interval=setInterval(()=>{if(!document.hidden)revalidate()},120000);
@@ -124,7 +125,7 @@ export default function App(){
   if(!user)return <Login onLogin={login}/>;
   const allowed=!adminPages.includes(page)||user.role==='ADMIN';
   return <div className="app-shell"><Sidebar page={page} setPage={setPage} user={user} open={sidebarOpen} onClose={()=>setSidebarOpen(false)}/><div className="main-area"><Topbar user={user} onLogout={logout} page={page} onMenu={()=>setSidebarOpen(true)} setPage={setPage}/><main>
-    {error&&<div className="app-error"><b>Lỗi kết nối hoặc tải dữ liệu:</b> {error} <button onClick={()=>onRefresh(['cars','users','expenses','warranty'])} disabled={refreshing}>Thử lại</button></div>}
+    {error&&<div className="app-error"><b>Lỗi kết nối hoặc tải dữ liệu:</b> {error} <button onClick={()=>onRefresh(['cars','users','expenses','handovers','warranty'])} disabled={refreshing}>Thử lại</button></div>}
     {!allowed?<div className="empty">Bạn không có quyền truy cập.</div>:<>
       {page==='dashboard'&&<Dashboard cars={cars} expenses={expenses} warranty={warranty} setPage={setPage}/>}
       {page==='inspection'&&<Inspection cars={cars} onRefresh={onRefresh} user={user} users={users}/>}
@@ -132,7 +133,7 @@ export default function App(){
       {page==='maintenance'&&<Maintenance cars={cars} onRefresh={onRefresh} user={user}/>}
       {page==='inventory'&&<Inventory cars={cars} onRefresh={onRefresh} user={user}/>}
       {page==='sales'&&<Sales cars={cars} onRefresh={onRefresh} user={user} users={users}/>}
-      {page==='expenses'&&<Expenses expenses={expenses} onRefresh={onRefresh} user={user} users={users}/>}
+      {page==='expenses'&&<Expenses expenses={expenses} handovers={handovers} onRefresh={onRefresh} user={user} users={users}/>}
       {page==='reports'&&<Reports liveVersion={liveVersion}/>}
       {page==='warranty'&&<Warranty cars={cars} warranty={warranty} onRefresh={async()=>onRefresh(['warranty','cars'])} user={user}/>}
       {page==='users'&&<Users users={users} user={user} onRefresh={async()=>onRefresh(['users'])}/>}

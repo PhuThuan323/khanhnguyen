@@ -475,7 +475,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 /* Finance controls share a baseline; legacy input padding must not double their height. */
+.expenses-page .page-toolbar .report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .expenses-page .expense-controls { padding: 20px; margin-bottom: 16px; }
+.expenses-page .expense-controls .report-range { margin-top: 16px; }
 .expenses-page .expense-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); align-items: stretch; gap: 16px; }
 .expenses-page .expense-filter-grid .field,
 .finance-v4 .report-filters .field { min-width: 0; margin: 0; gap: 8px; }
@@ -488,15 +490,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .expenses-page .expense-export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .expenses-page .expense-export-actions .btn { min-height: 38px; border-color: #d9e0db; background: #fff; }
 .expenses-page .expense-export-actions .btn:hover { border-color: #b9c5bd; background: #f7f8f7; }
-.finance-v4 .report-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)) minmax(0, 1fr); align-items: end; gap: 16px; }
+.finance-v4 .report-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; gap: 16px; }
 .finance-v4 .report-filters .field { width: 100%; max-width: none; }
-.finance-v4 .report-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.finance-v4 .report-actions { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; min-width: 0; grid-column: 1 / -1; }
 .finance-v4 .report-actions .btn { height: 42px; min-height: 42px; white-space: nowrap; }
 .finance-v4 .report-actions .btn-outline { border-color: #d9e0db; background: #fff; }
 .finance-v4 .report-actions .btn-outline:hover { border-color: #b9c5bd; background: #f7f8f7; }
 @media (max-width: 1400px) {
   .finance-v4 .report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finance-v4 .report-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
 @media (max-width: 700px) {
   .expenses-page .expense-controls, .finance-v4 .finance-controls { padding: 16px; }
