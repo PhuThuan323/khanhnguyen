@@ -10,6 +10,7 @@ const calendarDay=ymd=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(ymd||''))return null;cons
 export function inclusivePeriod(period,anchor,from,to){
  if(period==='range'){const start=calendarDay(from),end=calendarDay(to);if(!start||!end)return {error:'Chọn đủ từ ngày đến ngày.'};if(start>end)return {error:'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.'};return {start:from,end:to};}
  const day=calendarDay(anchor);if(!day)return {error:'Ngày trong kỳ không hợp lệ.'};
+ if(period==='day')return {start:anchor,end:anchor};
  if(period==='week'){const weekday=(day.getUTCDay()+6)%7;const start=new Date(day.getTime()-weekday*86400000);const end=new Date(start.getTime()+6*86400000);return {start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10)};}
  const start=new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth(),1));const end=new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth()+1,0));return {start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10)};
 }
