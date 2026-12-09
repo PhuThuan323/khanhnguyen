@@ -98,9 +98,8 @@ export default function Maintenance({ cars, onRefresh, user }) {
         </div>
       </div>
       {expandedCar && (
-        <div className="panel maintenance-history">
-          <div className="panel-head"><div><h3>Lịch sử xe {expandedCar.plate}</h3><p>Các khoản chi phí gắn với hồ sơ xe, có thể sửa hoặc xóa.</p></div></div>
-          <div className="doc-editor-body">
+        <Modal className="maintenance-history-backdrop" title={`Lịch sử xe ${expandedCar.plate}`} subtitle="Các khoản chi phí gắn với hồ sơ xe, có thể sửa hoặc xóa." onClose={() => setExpanded(null)}>
+          <div className="maintenance-history">
             {(expandedCar.maintenance || []).map((record) => (
               <div className="maintenance-history-row" key={record.id}>
                 <div>
@@ -117,7 +116,7 @@ export default function Maintenance({ cars, onRefresh, user }) {
             ))}
             {!expandedCar.maintenance?.length && <div className="empty empty-inline">Chưa ghi chi phí bảo dưỡng cho xe này.</div>}
           </div>
-        </div>
+        </Modal>
       )}
       {(selected || editing) && (
         <Modal title={editing ? 'Sửa chi phí bảo dưỡng' : 'Ghi chi phí bảo dưỡng'} subtitle={(selected || cars.find((car) => car.id === editing?.carId))?.plate || ''} onClose={closeForm}>

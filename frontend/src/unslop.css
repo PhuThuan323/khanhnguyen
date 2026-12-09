@@ -301,6 +301,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Dialogs are scrollable instead of overflowing smaller viewports */
 .modal-backdrop { position: fixed; z-index: 80; inset: 0; background: rgb(25 33 31 / 55%); padding: 24px; overflow: auto; }
+.maintenance-history-backdrop { place-items: start center; background: rgb(16 22 20 / 62%); }
+.maintenance-history-backdrop .modal { width: min(760px, 100%); margin-top: min(6vh, 40px); }
+.modal .maintenance-history { margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
 .modal { width: min(520px,100%); max-height: calc(100dvh - 48px); overflow: auto; border-radius: 16px; padding: 24px; box-shadow: 0 22px 64px rgb(17 31 24 / 18%); }
 .modal-wide { width: min(1220px,100%); }
 .modal-head { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
